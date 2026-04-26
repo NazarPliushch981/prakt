@@ -1,0 +1,192 @@
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using System.Linq;
+
+namespace ForbiddenWordsApp
+{
+    public partial class Form1 : Form
+    {
+        List<string> words = new List<string>();
+        Dictionary<string, int> stat = new Dictionary<string, int>();
+
+        bool pause = false;
+        bool stop = false;
+
+        public Form1()
+        {
+            InitializeComponent();
+        }
+
+        private async void btnStart_Click(object sender, EventArgs e)
+        {
+            stop = false;
+            pause = false;
+
+            words.Clear();
+            stat.Clear();
+            listBox1.Items.Clear();
+
+            string[] arr = txtWords.Text.Split(' ');
+
+            foreach (string s in arr)
+            {
+                if (s != "")
+                    words.Add(s);
+            }
+
+            string saveFolder = @"C:\Result";
+            Directory.CreateDirectory(saveFolder);
+
+            List<string> files = new List<string>();
+            foreach (DriveInfo d in DriveInfo.GetDrives())
+            {
+                if (d.IsReady)
+                {
+                    try
+                    {
+                        var f = Directory.GetFiles(d.RootDirectory.FullName, "*.txt", SearchOption.AllDirectories);
+                        files.AddRange(f);
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+
+            progressBar1.Maximum = files.Count;
+            progressBar1.Value = 0;
+
+            await Task.Run(() =>
+            {
+                foreach (string file in files)
+                {
+                    if (stop) break;
+
+                    while (pause)
+                    {
+                        Thread.Sleep(100);
+                    }
+
+                    CheckFile(file, saveFolder);
+
+                    this.Invoke(new Action(() =>
+                    {
+                        progressBar1.Value++;
+                    }));
+                }
+            });
+
+            WriteReport(saveFolder);
+
+            MessageBox.Show("done");
+        }
+
+        void CheckFile(string path, string folder)
+        {
+            try
+            {
+                string text = File.ReadAllText(path);
+                bool ok = false;
+
+                foreach (string w in words)
+                {
+                    if (text.Contains(w))
+                    {
+                        ok = true;
+
+                        int count = 0;
+                        int i = text.IndexOf(w);
+
+                        while (i != -1)
+                        {
+                            count++;
+                            i = text.IndexOf(w, i + 1);
+                        }
+
+                        if (!stat.ContainsKey(w))
+                            stat[w] = 0;
+
+                        stat[w] += count;
+
+                        text = text.Replace(w, "*******");
+                    }
+                }
+
+                if (ok)
+                {
+                    string name = Path.GetFileName(path);
+
+                    File.Copy(path, folder + "\\" + name, true);
+                    File.WriteAllText(folder + "\\new_" + name, text);
+
+                    this.Invoke(new Action(() =>
+                    {
+                        listBox1.Items.Add(path);
+                    }));
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        void WriteReport(string folder)
+        {
+            try
+            {
+                StreamWriter sw = new StreamWriter(folder + "\\report.txt");
+
+                sw.WriteLine("FILES:");
+
+                foreach (var item in listBox1.Items)
+                {
+                    sw.WriteLine(item.ToString());
+                }
+
+                sw.WriteLine("TOP WORDS:");
+
+                var top = stat.OrderByDescending(x => x.Value).Take(10);
+
+                foreach (var t in top)
+                {
+                    sw.WriteLine(t.Key + " - " + t.Value);
+                }
+
+                sw.Close();
+            }
+            catch
+            {
+            }
+        }
+
+        private void btnPause_Click(object sender, EventArgs e)
+        {
+            pause = true;
+        }
+
+        private void btnResume_Click(object sender, EventArgs e)
+        {
+            pause = false;
+        }
+
+        private void btnStop_Click(object sender, EventArgs e)
+        {
+            stop = true;
+        }
+
+        private void btnLoad_Click(object sender, EventArgs e)
+        {
+            OpenFileDialog f = new OpenFileDialog();
+
+            if (f.ShowDialog() == DialogResult.OK)
+            {
+                txtWords.Text = File.ReadAllText(f.FileName);
+            }
+        }
+    }
+}
